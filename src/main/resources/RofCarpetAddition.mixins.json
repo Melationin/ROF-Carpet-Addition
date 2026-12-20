@@ -61,8 +61,6 @@
     "carpet.fakePlayerSpawn.EntityPlayerMPFakeProfileMixin",
     "entity.merge.PrimedTntMixin",
     "entity.merge.ServerLevelMixin",
-    "entity.mobAi.ActivityDataMixin",
-    "entity.mobAi.BrainProviderMixin",
     "entity.mobAi.MobMixin",
     "entity.data.EntitySharedFlagsCacheMixin",
     "entity.data.LivingEntityHealthCacheMixin",

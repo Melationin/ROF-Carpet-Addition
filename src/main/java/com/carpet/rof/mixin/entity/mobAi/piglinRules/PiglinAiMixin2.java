@@ -1,18 +1,21 @@
 package com.carpet.rof.mixin.entity.mobAi.piglinRules;
 
-import com.carpet.rof.mixinAccessor.PiglinAccessor;
+import com.carpet.rof.entity.mobAi.BCWrapper;
 import com.carpet.rof.entity.mobAi.piglinRules.PiglinBCWrapper;
+import com.carpet.rof.mixinAccessor.PiglinAccessor;
 import com.google.common.collect.ImmutableList;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 //? if >=26.1 {
 import net.minecraft.world.entity.ai.ActivityData;
 //?}
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
-import net.minecraft.world.entity.monster.piglin.PiglinAi;
 import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.monster.piglin.PiglinAi;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -41,10 +44,31 @@ public abstract class PiglinAiMixin2
         }
     }
 
-    // 26.x 会把活动构建成 ActivityData 记录并把列表交给 Brain；
-    // 1.21.11 则通过 Brain#addActivity 直接注册。两种方式都以相同顺序包装同一批行为列表
-    //（core、idle、admireItem、fight、celebrate、retreat、rideHoglin），
-    // 因此 PiglinBCWrapper 使用的活动/行为索引保持一致。
+    // 精准标记交易必需的行为；在 rof$wrap 中会被直接解包原样放行，不再依赖活动/行为下标。
+    @ModifyExpressionValue(
+            method = "initCoreActivity",
+            at = {
+                    @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/monster/piglin/StopHoldingItemIfNoLongerAdmiring;create()Lnet/minecraft/world/entity/ai/behavior/BehaviorControl;"),
+                    @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/monster/piglin/StartAdmiringItemIfSeen;create(I)Lnet/minecraft/world/entity/ai/behavior/BehaviorControl;")
+            }
+    )
+    private static <E extends LivingEntity> BehaviorControl<E> rof$markCoreTradeBehaviors(BehaviorControl<E> original)
+    {
+        return BCWrapper.markKeep(original);
+    }
+
+    @ModifyExpressionValue(
+            method = "initAdmireItemActivity",
+            at = {
+                    @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/monster/piglin/StopAdmiringIfItemTooFarAway;create(I)Lnet/minecraft/world/entity/ai/behavior/BehaviorControl;"),
+                    @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/monster/piglin/StopAdmiringIfTiredOfTryingToReachItem;create(II)Lnet/minecraft/world/entity/ai/behavior/BehaviorControl;")
+            }
+    )
+    private static <E extends LivingEntity> BehaviorControl<E> rof$markAdmireTradeBehaviors(BehaviorControl<E> original)
+    {
+        return BCWrapper.markKeep(original);
+    }
+
     //? if >=26.1 {
     @WrapOperation(method = {"initCoreActivity","initIdleActivity"},at = @At(value = "INVOKE",
                                                         target = "Lnet/minecraft/world/entity/ai/ActivityData;create(Lnet/minecraft/world/entity/schedule/Activity;ILcom/google/common/collect/ImmutableList;)Lnet/minecraft/world/entity/ai/ActivityData;"))
@@ -101,12 +125,18 @@ public abstract class PiglinAiMixin2
 
 
     @Unique
+    @SuppressWarnings("unchecked")
     private static ImmutableList<BehaviorControl<Piglin>> rof$wrap(ImmutableList<? extends BehaviorControl<? super Piglin>> behaviorList)
     {
         ImmutableList.Builder<BehaviorControl<Piglin>> builder = ImmutableList.builder();
         for (BehaviorControl<? super Piglin> behaviorControl : behaviorList)
         {
-            builder.add(new PiglinBCWrapper((BehaviorControl<Piglin>) behaviorControl));
+            BehaviorControl<Piglin> kept = BCWrapper.unwrapKeep(behaviorControl);
+            if (kept != null) {
+                builder.add(kept);
+            } else {
+                builder.add(new PiglinBCWrapper((BehaviorControl<Piglin>) behaviorControl));
+            }
         }
         return builder.build();
     }

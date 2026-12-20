@@ -1,6 +1,5 @@
 package com.carpet.rof.entity.mobAi;
 
-import com.carpet.rof.utils.ROFTool;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.behavior.Behavior;
@@ -15,16 +14,36 @@ public abstract class BCWrapper<E extends LivingEntity> implements BehaviorContr
 
     private final BehaviorControl<E> originalBC;
 
-    public final int activityIndex;
-    public final int BCIndex;
-    //@Override
     protected abstract boolean condition(E entity);
 
     public BCWrapper(BehaviorControl<E> originalBC)
     {
-        activityIndex = MobAIUtil.activityIndex() ;
-        BCIndex = MobAIUtil.nextBCIndex();
         this.originalBC = originalBC;
+    }
+
+    public static <E extends LivingEntity> BehaviorControl<E> markKeep(BehaviorControl<E> originalBC)
+    {
+        return new KeepMarker<>(originalBC);
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <E extends LivingEntity> BehaviorControl<E> unwrapKeep(BehaviorControl<? super E> behaviorControl)
+    {
+        return behaviorControl instanceof KeepMarker<?> marker ? (BehaviorControl<E>) ((BCWrapper<?>) marker).originalBC : null;
+    }
+
+    private static final class KeepMarker<E extends LivingEntity> extends BCWrapper<E>
+    {
+        private KeepMarker(BehaviorControl<E> originalBC)
+        {
+            super(originalBC);
+        }
+
+        @Override
+        protected boolean condition(E entity)
+        {
+            return true;
+        }
     }
 
     @Override
@@ -46,10 +65,8 @@ public abstract class BCWrapper<E extends LivingEntity> implements BehaviorContr
     @Override
     public boolean tryStart(ServerLevel level, E body, long timestamp)
     {
-        //ROFTool.rDEBUG(activityIndex +" " + BCIndex +" "+originalBC.debugString());
-
-        if(condition(body)){
-           return originalBC.tryStart(level, body, timestamp);
+        if (condition(body)) {
+            return originalBC.tryStart(level, body, timestamp);
         }
         return false;
     }
