@@ -24,13 +24,15 @@ import com.carpet.rof.utils.ChunkPosHelper;
 
 
 @Mixin(Heightmap.class)
-public class HeightmapMixin
+public abstract class HeightmapMixin
 {
     @Shadow @Final private Predicate<BlockState> isOpaque;
 
     @Shadow @Final private ChunkAccess chunk;
 
     @Shadow @Final private BitStorage data;
+
+    @Shadow public abstract int getFirstAvailable(int x, int z);
 
     @Inject(method = "setHeight", at = @At(value = "HEAD"))
     public void SetMixin(int x, int z, int height, CallbackInfo ci)
@@ -41,9 +43,10 @@ public class HeightmapMixin
                 && worldChunk.getLevel() instanceof ServerLevel serverWorld)
         {
             ExceedChunkMarker marker = ExtraWorldDatas.fromWorld(serverWorld).exceedChunkMarker;
-            if (height > marker.topY)
+            int oldHeight = this.getFirstAvailable(x, z);
+            if (height > marker.topY || oldHeight > marker.topY)
             {
-                marker.onHeightChanged(ChunkPosHelper.pack(this.chunk.getPos()), x, z, height);
+                marker.onHeightChanged(ChunkPosHelper.pack(this.chunk.getPos()), x, z, oldHeight, height);
             }
         }
     }

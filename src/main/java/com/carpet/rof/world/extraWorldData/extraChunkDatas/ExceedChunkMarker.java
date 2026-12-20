@@ -8,7 +8,8 @@ import com.carpet.rof.world.extraWorldData.ExtraWorldDatas;
 import com.google.common.util.concurrent.AtomicDouble;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectIterator;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -31,6 +32,8 @@ public class ExceedChunkMarker extends ExtraChunkData
     protected final Long2IntOpenHashMap chunks = new Long2IntOpenHashMap();
     // 缓存已加载超限区块取得最高高度的列下标 (localX << 4 | localZ)，用于 O(1) 校验峰值是否未降
     private final Long2IntMap chunkHighestBlockPosMap = new Long2IntOpenHashMap();
+    // 仅记录高度图可能已下降的超限区块，由 update() 按需重算，避免每 tick 全表扫描 chunks
+    private final LongOpenHashSet dirtyChunks = new LongOpenHashSet();
     private volatile Long2IntOpenHashMap tempChunks;
 
     private final String name = "exceedChunkMarker";
@@ -65,6 +68,7 @@ public class ExceedChunkMarker extends ExtraChunkData
         this.tempChunks = null;
         this.chunks.clear();
         this.chunkHighestBlockPosMap.clear();
+        this.dirtyChunks.clear();
         this.invalidateCache();
     }
 
@@ -75,7 +79,9 @@ public class ExceedChunkMarker extends ExtraChunkData
         this.chunks.long2IntEntrySet().removeIf(entry -> {
             if (entry.getIntValue() <= topY)
             {
-                this.chunkHighestBlockPosMap.remove(entry.getLongKey());
+                long chunkKey = entry.getLongKey();
+                this.chunkHighestBlockPosMap.remove(chunkKey);
+                this.dirtyChunks.remove(chunkKey);
                 return true;
             }
             return false;
@@ -130,14 +136,25 @@ public class ExceedChunkMarker extends ExtraChunkData
         return this.getChunkTopY(x, z) <= this.topY;
     }
 
-    public void onHeightChanged(long chunk, int localX, int localZ, int height)
+    public void onHeightChanged(long chunk, int localX, int localZ, int oldHeight, int height)
     {
-        if (height <= this.topY) return;
         int currentMax = this.chunks.getOrDefault(chunk, this.topY);
-        if (height > currentMax)
+        int colIndex = (localX << 4) | (localZ & 15);
+        if (height > this.topY && height > currentMax)
         {
             this.putChunk(chunk, height);
-            this.chunkHighestBlockPosMap.put(chunk, (localX << 4) | (localZ & 15));
+            this.chunkHighestBlockPosMap.put(chunk, colIndex);
+            this.dirtyChunks.remove(chunk);
+            return;
+        }
+
+        if (currentMax > this.topY && height < oldHeight)
+        {
+            int maxPos = this.chunkHighestBlockPosMap.getOrDefault(chunk, -1);
+            if (maxPos < 0 || maxPos == colIndex)
+            {
+                this.dirtyChunks.add(chunk);
+            }
         }
     }
 
@@ -152,15 +169,16 @@ public class ExceedChunkMarker extends ExtraChunkData
         this.chunks.put(chunk, maxY);
     }
 
-    public void removeChunk(long chunk, ObjectIterator<Long2IntMap.Entry> it)
+    public void removeChunk(long chunk)
     {
         if (this.chunkCacheValid && chunk == this.chunkCache)
         {
             this.chunkCacheTopY = this.topY;
         }
         this.chunkHighestBlockPosMap.remove(chunk);
+        this.dirtyChunks.remove(chunk);
         rDEBUG("removeChunk: " + ROFTool.getChunkPos(chunk));
-        it.remove();
+        this.chunks.remove(chunk);
     }
 
     public boolean mustBeAir(int x, int y, int z)
@@ -196,22 +214,34 @@ public class ExceedChunkMarker extends ExtraChunkData
     public void update(ServerLevel world)
     {
         this.flushTempChunks();
+        if (this.dirtyChunks.isEmpty())
+        {
+            return;
+        }
 
-        var it = this.chunks.long2IntEntrySet().fastIterator();
+        LongIterator it = this.dirtyChunks.iterator();
         while (it.hasNext())
         {
-            Long2IntMap.Entry entry = it.next();
-            long l = entry.getLongKey();
-            if ((world.getGameTime() + l) % 400 != 0) continue;
+            long l = it.nextLong();
+            it.remove();
+
+            int storedMax = this.chunks.getOrDefault(l, this.topY);
+            if (storedMax <= this.topY)
+            {
+                this.chunkHighestBlockPosMap.remove(l);
+                continue;
+            }
 
             ChunkPos chunkPos = ChunkPosHelper.unpack(l);
             ChunkAccess chunk = world.getChunkSource().getChunk(ChunkPosHelper.x(chunkPos), ChunkPosHelper.z(chunkPos), ChunkStatus.FULL, false);
-            if (chunk == null) continue;
+            if (chunk == null)
+            {
+                continue;
+            }
 
             Heightmap hmp = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE);
-            int storedMax = entry.getIntValue();
             int maxPos = this.chunkHighestBlockPosMap.getOrDefault(l, -1);
-            if (maxPos >= 0 && storedMax > this.topY && hmp.getFirstAvailable(maxPos >> 4, maxPos & 15) == storedMax)
+            if (maxPos >= 0 && hmp.getFirstAvailable(maxPos >> 4, maxPos & 15) == storedMax)
             {
                 continue;
             }
@@ -230,7 +260,7 @@ public class ExceedChunkMarker extends ExtraChunkData
 
             if (actualMax > this.topY)
             {
-                entry.setValue(actualMax);
+                this.chunks.put(l, actualMax);
                 this.chunkHighestBlockPosMap.put(l, bestIndex);
                 if (this.chunkCacheValid && l == this.chunkCache)
                 {
@@ -239,7 +269,7 @@ public class ExceedChunkMarker extends ExtraChunkData
             }
             else
             {
-                this.removeChunk(l, it);
+                this.removeChunk(l);
             }
         }
     }
