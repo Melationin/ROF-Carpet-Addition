@@ -14,14 +14,10 @@ import net.minecraft.commands.CommandSourceStack;
 @ROFRule
 public class OecSettings extends BaseSetting {
     @Rule(categories = {ROF, OPTIMIZATION, EXPERIMENTAL}, validators = ToggleValidator.class)
-    @QuickTranslations(name = "??????",
-            description = "???????????????? 0 ????????????????????")
-    public static boolean optimizedEntityCollision = false;
-
-    @Rule(categories = {ROF, OPTIMIZATION, EXPERIMENTAL}, validators = ToggleValidator.class)
-    @QuickTranslations(name = "????????",
-            description = "? Entity ?????LivingEntity ??/???Piglin ????????????? SynchedEntityData ???")
+    @QuickTranslations(name = "同步数据缓存优化",
+            description = "将 Entity 共享标志、LivingEntity 生命值/睡眠状态、Piglin 幼年状态缓存为实体原始字段，减少 SynchedEntityData 查询开销")
     public static boolean optimizedSynchedData = false;
+
     public static final class ToggleValidator extends Validator<Boolean> {
         @Override
         public Boolean validate(CommandSourceStack source, CarpetRule<Boolean> rule, Boolean value, String userInput) {

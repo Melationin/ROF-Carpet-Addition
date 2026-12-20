@@ -68,8 +68,6 @@
     "entity.data.LivingEntityHealthCacheMixin",
     "entity.data.PiglinBabyCacheMixin",
     "entity.data.SynchedEntityDataCacheMixin",
-    "entity.collision.VoxelShapeCollisionMixin",
-    "entity.collision.EntityCollisionCacheMixin",
     "packetRules.ServerLevelMixin",
     "entity.mobAi.piglinRules.BrainMixin2",
     "entity.mobAi.piglinRules.MobMixin",

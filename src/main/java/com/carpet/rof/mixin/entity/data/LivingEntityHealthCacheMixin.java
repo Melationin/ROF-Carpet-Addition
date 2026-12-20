@@ -50,6 +50,10 @@ public abstract class LivingEntityHealthCacheMixin implements LivingEntityHealth
 
 	@WrapMethod(method = "isSleeping")
 	private boolean rof$fastIsSleeping(Operation<Boolean> original) {
+		if (!OecSettings.optimizedSynchedData) {
+			return original.call();
+		}
+
 		return this.rof$cachedSleeping;
 	}
 
